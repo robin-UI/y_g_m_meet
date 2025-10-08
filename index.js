@@ -207,6 +207,48 @@ io.on("connection", (socket) => {
     });
   });
 
+  // Handle leave room
+  socket.on("leave_room", (data) => {
+    const { roomId } = data;
+    console.log(`User ${socket.id} leaving room ${roomId}`);
+
+    const userInfo = socketToUser.get(socket.id);
+    if (userInfo && userInfo.roomId === roomId) {
+      // Remove from participants
+      const participants = roomParticipants.get(roomId);
+      if (participants) {
+        participants.delete(socket.id);
+
+        // Notify room
+        socket.to(roomId).emit("user_left", {
+          socketId: socket.id,
+          username: userInfo.username || userInfo.nickname
+        });
+
+        // Leave the socket room
+        socket.leave(roomId);
+
+        // If host left, transfer host or clean up room
+        if (roomHosts.get(roomId) === socket.id) {
+          if (participants.size > 0) {
+            const newHost = Array.from(participants)[0];
+            roomHosts.set(roomId, newHost);
+            io.to(newHost).emit("host_transferred", { roomId });
+            console.log(`Host transferred to ${newHost} in room ${roomId}`);
+          } else {
+            // Room empty, clean up
+            roomParticipants.delete(roomId);
+            roomHosts.delete(roomId);
+            console.log(`Room ${roomId} closed`);
+          }
+        }
+      }
+
+      // Clean up user info
+      socketToUser.delete(socket.id);
+    }
+  });
+
   // Handle disconnect
   socket.on("disconnect", () => {
     console.log("User disconnected", socket.id);
